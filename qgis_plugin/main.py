@@ -1,5 +1,5 @@
-from qgis.core import QgsProject, QgsApplication
-from qgis.PyQt.QtCore import QTimer, QObject
+from qgis.core import QgsProject
+from qgis.PyQt.QtCore import QTimer
 from qgis.PyQt.QtWidgets import QAction, QMessageBox
 import traceback
 import io
@@ -70,6 +70,45 @@ class McpBridgePlugin:
                         'filename': proj.fileName()
                     }
                     result_container['result'] = info
+                    
+                elif command == 'get_fields':
+                    layer_name = data.get('layer_name')
+                    layers = QgsProject.instance().mapLayersByName(layer_name)
+                    if not layers:
+                        result_container['result'] = {'error': f"Layer '{layer_name}' not found"}
+                    else:
+                        layer = layers[0]
+                        fields = []
+                        for field in layer.fields():
+                            fields.append({
+                                'name': field.name(),
+                                'type': field.typeName(),
+                                'comment': field.comment()
+                            })
+                        result_container['result'] = {'fields': fields}
+
+                elif command == 'get_features':
+                    layer_name = data.get('layer_name')
+                    limit = data.get('limit', 5)
+                    layers = QgsProject.instance().mapLayersByName(layer_name)
+                    if not layers:
+                        result_container['result'] = {'error': f"Layer '{layer_name}' not found"}
+                    else:
+                        layer = layers[0]
+                        features_data = []
+                        count = 0
+                        for feat in layer.getFeatures():
+                            if count >= limit:
+                                break
+                            feat_dict = {}
+                            # Only get attributes, geometry acts weird in JSON sometimes
+                            for field in layer.fields():
+                                val = feat[field.name()]
+                                # Handle generic types that might not serialize well
+                                feat_dict[field.name()] = str(val) if val is not None else None
+                            features_data.append(feat_dict)
+                            count += 1
+                        result_container['result'] = {'features': features_data, 'count': count}
                     
                 elif command == 'run_script':
                     code = data.get('code', '')

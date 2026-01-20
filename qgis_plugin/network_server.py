@@ -2,7 +2,7 @@ import http.server
 import threading
 import json
 import queue
-import time
+
 
 # Global queues to communicate between Server Thread and Main QGIS Thread
 # Request: (command_type, data, response_event, result_container)

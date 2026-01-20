@@ -2,7 +2,6 @@ import asyncio
 import os
 import sys
 import json
-from contextlib import AsyncExitStack
 
 # Load environment variables
 from dotenv import load_dotenv
@@ -16,7 +15,7 @@ from openai import AsyncOpenAI
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openrouter")
 API_KEY = os.getenv("OPENROUTER_API_KEY") if LLM_PROVIDER == "openrouter" else os.getenv("OPENAI_API_KEY")
 BASE_URL = "https://openrouter.ai/api/v1" if LLM_PROVIDER == "openrouter" else None
-MODEL = os.getenv("LLM_MODEL", "google/gemini-2.0-flash-exp:free")
+MODEL = os.getenv("LLM_MODEL", "google/gemma-3-27b-it:free")
 
 if not API_KEY:
     print("Error: API Key not found. Please set OPENROUTER_API_KEY or OPENAI_API_KEY in .env")
@@ -73,47 +72,60 @@ async def run_chat_loop():
                 messages.append({"role": "user", "content": user_input})
 
                 # First call to LLM
-                response = await client.chat.completions.create(
-                    model=MODEL,
-                    messages=messages,
-                    tools=llm_tools
-                )
+                try:
+                    extra_headers = {}
+                    if LLM_PROVIDER == "openrouter":
+                        extra_headers = {
+                            "HTTP-Referer": "https://localhost:12345", 
+                            "X-Title": "QGIS-MCP-Client"
+                        }
 
-                response_message = response.choices[0].message
-                messages.append(response_message)
-
-                if response_message.tool_calls:
-                    print(f" -> Tool Call: {response_message.tool_calls[0].function.name} args={response_message.tool_calls[0].function.arguments}")
-                    
-                    for tool_call in response_message.tool_calls:
-                        func_name = tool_call.function.name
-                        func_args = json.loads(tool_call.function.arguments)
-                        
-                        # Execute tool on MCP Server
-                        try:
-                            result = await session.call_tool(func_name, arguments=func_args)
-                            tool_result = result.content[0].text
-                        except Exception as e:
-                            tool_result = f"Error executing tool: {str(e)}"
-                            
-                        messages.append({
-                            "role": "tool",
-                            "tool_call_id": tool_call.id,
-                            "content": tool_result
-                        })
-                    
-                    # Second call to LLM with results
-                    final_response = await client.chat.completions.create(
+                    response = await client.chat.completions.create(
                         model=MODEL,
                         messages=messages,
+                        tools=llm_tools,
+                        extra_headers=extra_headers
                     )
+
+                    response_message = response.choices[0].message
+                    messages.append(response_message)
+
+                    if response_message.tool_calls:
+                        print(f" -> Tool Call: {response_message.tool_calls[0].function.name} args={response_message.tool_calls[0].function.arguments}")
+                        
+                        for tool_call in response_message.tool_calls:
+                            func_name = tool_call.function.name
+                            func_args = json.loads(tool_call.function.arguments)
+                            
+                            # Execute tool on MCP Server
+                            try:
+                                result = await session.call_tool(func_name, arguments=func_args)
+                                tool_result = result.content[0].text
+                            except Exception as e:
+                                tool_result = f"Error executing tool: {str(e)}"
+                                
+                            messages.append({
+                                "role": "tool",
+                                "tool_call_id": tool_call.id,
+                                "content": tool_result
+                            })
+                        
+                        # Second call to LLM with results
+                        final_response = await client.chat.completions.create(
+                            model=MODEL,
+                            messages=messages,
+                            extra_headers=extra_headers
+                        )
+                        
+                        final_text = final_response.choices[0].message.content
+                        print(f"AI: {final_text}")
+                        messages.append({"role": "assistant", "content": final_text})
                     
-                    final_text = final_response.choices[0].message.content
-                    print(f"AI: {final_text}")
-                    messages.append({"role": "assistant", "content": final_text})
-                
-                else:
-                    print(f"AI: {response_message.content}")
+                    else:
+                        print(f"AI: {response_message.content}")
+
+                except Exception as e:
+                    print(f"LLM API Error: {str(e)}")
 
 if __name__ == "__main__":
     try:
