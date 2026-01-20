@@ -35,6 +35,23 @@ def get_project_info() -> str:
     result = _qgis_request("project_info")
     return json.dumps(result, indent=2)
 
+def get_fields(layer_name: str) -> str:
+    """
+    Get the list of fields (columns) for a specific layer.
+    """
+    # Use params for GET request
+    result = _qgis_request(f"fields?layer_name={layer_name}", method='GET')
+    return json.dumps(result, indent=2)
+
+def get_features(layer_name: str, limit: int = 5) -> str:
+    """
+    Get the first N features (rows) from a layer's attribute table.
+    Useful for understanding data structure.
+    """
+    result = _qgis_request(f"features?layer_name={layer_name}&limit={limit}", method='GET')
+    return json.dumps(result, indent=2)
+
+
 def run_qgis_script(code: str) -> str:
     """
     Run a Python script inside the QGIS environment.

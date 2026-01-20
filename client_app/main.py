@@ -91,11 +91,25 @@ async def run_chat_loop():
                     messages.append(response_message)
 
                     if response_message.tool_calls:
-                        print(f" -> Tool Call: {response_message.tool_calls[0].function.name} args={response_message.tool_calls[0].function.arguments}")
+                        print(f" -> Tool Call: {response_message.tool_calls[0].function.name}")
                         
                         for tool_call in response_message.tool_calls:
                             func_name = tool_call.function.name
-                            func_args = json.loads(tool_call.function.arguments)
+                            try:
+                                func_args = json.loads(tool_call.function.arguments)
+                            except json.JSONDecodeError as e:
+                                print(f"Error parsing arguments for {func_name}: {e}")
+                                # Try to salvage if it's a simple string that didn't get quoted? 
+                                # For now, just pass empty dict or fail gracefully
+                                tool_result = f"Error: The arguments provided for {func_name} were not valid JSON. Arguments: {tool_call.function.arguments}"
+                                messages.append({
+                                    "role": "tool",
+                                    "tool_call_id": tool_call.id,
+                                    "content": tool_result
+                                })
+                                continue
+
+                            print(f"    Args: {func_args}")
                             
                             # Execute tool on MCP Server
                             try:
@@ -111,18 +125,28 @@ async def run_chat_loop():
                             })
                         
                         # Second call to LLM with results
-                        final_response = await client.chat.completions.create(
-                            model=MODEL,
-                            messages=messages,
-                            extra_headers=extra_headers
-                        )
-                        
-                        final_text = final_response.choices[0].message.content
-                        print(f"AI: {final_text}")
-                        messages.append({"role": "assistant", "content": final_text})
+                        try:
+                            final_response = await client.chat.completions.create(
+                                model=MODEL,
+                                messages=messages,
+                                extra_headers=extra_headers
+                            )
+                            
+                            if final_response.choices and final_response.choices[0].message.content:
+                                final_text = final_response.choices[0].message.content
+                                print(f"AI: {final_text}")
+                                messages.append({"role": "assistant", "content": final_text})
+                            else:
+                                print("AI: [No response content]")
+                        except Exception as inner_e:
+                             print(f"Error getting final response: {inner_e}")
                     
                     else:
-                        print(f"AI: {response_message.content}")
+                        content = response_message.content
+                        if content:
+                            print(f"AI: {content}")
+                        else:
+                            print("AI: [Received empty message]")
 
                 except Exception as e:
                     print(f"LLM API Error: {str(e)}")

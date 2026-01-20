@@ -8,12 +8,25 @@ import queue
 # Request: (command_type, data, response_event, result_container)
 request_queue = queue.Queue()
 
+import urllib.parse
+
 class RequestHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == '/layers':
+        parsed_path = urllib.parse.urlparse(self.path)
+        path = parsed_path.path
+        query = urllib.parse.parse_qs(parsed_path.query)
+
+        if path == '/layers':
             self._handle_request('get_layers', None)
-        elif self.path == '/project_info':
+        elif path == '/project_info':
             self._handle_request('get_project_info', None)
+        elif path == '/fields':
+            layer_name = query.get('layer_name', [None])[0]
+            self._handle_request('get_fields', {'layer_name': layer_name})
+        elif path == '/features':
+            layer_name = query.get('layer_name', [None])[0]
+            limit = int(query.get('limit', [5])[0])
+            self._handle_request('get_features', {'layer_name': layer_name, 'limit': limit})
         else:
             self.send_error(404)
 
